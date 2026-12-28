@@ -41,9 +41,55 @@ jobs:
           echo lanafreitag.ru > out/CNAME
           touch out/.nojekyll
       - name: Страницы для поисковиков
-        # готовый текст главной и страниц книг /kniga/<адрес>/, sitemap.xml, robots.txt (scripts/site-seo.mjs в mine);
-        # если Firestore не ответил — сайт выкладывается как обычно
-        run: node src/scripts/site-seo.mjs out
+        # Не заменяем рабочую сборку, если источник временно недоступен.
+        # Повторяем только генерацию в изолированной папке. В out попадает целый проверенный набор.
+        run: |
+          validate_seo() {
+            python3 - "$1" <<'PY'
+          import pathlib, sys, urllib.parse, xml.etree.ElementTree as ET
+          root = pathlib.Path(sys.argv[1])
+          for name in ("index.html", "sitemap.xml", "robots.txt"):
+              file = root / name
+              if not file.is_file() or file.stat().st_size == 0:
+                  raise SystemExit("Missing SEO file: " + name)
+          if "Sitemap: https://lanafreitag.ru/sitemap.xml" not in (root / "robots.txt").read_text():
+              raise SystemExit("Missing sitemap reference")
+          xml = ET.parse(root / "sitemap.xml")
+          urls = [e.text or "" for e in xml.findall(".//{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
+          if "https://lanafreitag.ru/" not in urls:
+              raise SystemExit("Missing homepage in sitemap")
+          book_paths = set()
+          for url in urls:
+              u = urllib.parse.urlsplit(url)
+              if u.scheme != "https" or u.netloc != "lanafreitag.ru":
+                  raise SystemExit("Unexpected sitemap origin")
+              if u.path.startswith("/kniga/"):
+                  parts = u.path.strip("/").split("/")
+                  if len(parts) != 2 or not parts[1] or urllib.parse.unquote(parts[1]) in (".", "..") or "/" in urllib.parse.unquote(parts[1]):
+                      raise SystemExit("Invalid book path")
+                  book_paths.add(u.path)
+                  f = root / u.path.lstrip("/") / "index.html"
+                  if not f.is_file() or f.stat().st_size == 0:
+                      raise SystemExit("Missing book page from sitemap")
+          if not book_paths:
+              raise SystemExit("No public book pages generated")
+          print("SEO package verified:", len(book_paths), "book pages")
+          PY
+          }
+          for attempt in 1 2 3; do
+            seo=$(mktemp -d)
+            cp out/index.html "$seo/index.html"
+            if timeout 45s node src/scripts/site-seo.mjs "$seo" && validate_seo "$seo"; then
+              cp -a "$seo/." out/
+              rm -rf "$seo"
+              exit 0
+            fi
+            rm -rf "$seo"
+            echo "SEO attempt $attempt failed; existing published site remains unchanged."
+            if [ "$attempt" -lt 3 ]; then sleep 5; fi
+          done
+          echo "SEO generation unavailable; refusing to publish an incomplete site." >&2
+          exit 1
       - name: Выкладка в gh-pages
         run: |
           cd out
