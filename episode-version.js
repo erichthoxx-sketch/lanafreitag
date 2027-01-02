@@ -1,0 +1,1 @@
+export const release = {"edition":"465c481e-278a-4b41-8080-29d1d4ad35ab","hashes":{"data":"70016b92e7d37e974dca21bbaf3a83902b195bc646510d5cab727cb7b09fad86","art":"95e5e794bca3596758ef990cee17e55d3daa92dea3095994a1cdb813f253e13a"},"sha256":"aa6cc3699877eac440ea4ee8c8583dbb570b92fe4afb1d3481f92d4eff950e74","version":"2.1.0"};
